@@ -41,31 +41,26 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 
-def _ensure_packages() -> None:
-    """Install any missing package automatically, so the app starts even if requirements.txt was not read."""
-    import importlib
-    import importlib.util
-    import subprocess
-    import sys
-
-    needed = {"fpdf": "fpdf2", "xlsxwriter": "xlsxwriter", "PIL": "pillow"}
-    missing = [pkg for module, pkg in needed.items() if importlib.util.find_spec(module) is None]
-    if not missing:
-        return
-    for command in (
-        [sys.executable, "-m", "pip", "install", "--quiet", *missing],
-        ["uv", "pip", "install", "--quiet", "--python", sys.executable, *missing],
-    ):
-        try:
-            subprocess.check_call(command)
-            break
-        except (OSError, subprocess.CalledProcessError):
-            continue
-    importlib.invalidate_caches()
+PDF_MISSING_MESSAGE = (
+    "The PDF engine (fpdf2) is not installed on this server, so PDF files cannot be created yet. "
+    "Add a file named requirements.txt (containing the line: fpdf2) next to this app file in GitHub, "
+    "then choose Manage app -> Reboot app. Everything else in the software works normally."
+)
 
 
-_ensure_packages()
-from fpdf import FPDF  # noqa: E402  (installed by _ensure_packages when missing)
+class PdfEngineMissing(RuntimeError):
+    """Raised only when a PDF is requested while fpdf2 is not installed."""
+
+
+try:
+    from fpdf import FPDF
+    PDF_AVAILABLE = True
+except ImportError:  # keep the whole app usable; only PDF creation is switched off
+    PDF_AVAILABLE = False
+
+    class FPDF:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs):
+            raise PdfEngineMissing(PDF_MISSING_MESSAGE)
 try:  # the AI Copilot is optional - the rest of the app must run without it
     from google import genai
 except ImportError:  # pragma: no cover
@@ -361,6 +356,11 @@ def show_df(df: pd.DataFrame) -> None:
 def excel_download_button(df: pd.DataFrame, filename: str, key: str) -> None:
     if df.empty:
         st.caption("No records available to export.")
+        return
+    try:
+        import xlsxwriter  # noqa: F401
+    except ImportError:
+        st.caption("Excel export needs the xlsxwriter package. Add xlsxwriter to requirements.txt and reboot the app.")
         return
     buf = BytesIO()
     # strings_to_formulas=False prevents user text such as "=1+1" becoming Excel formulas.
@@ -5507,8 +5507,12 @@ def main() -> None:
     render_brand_header(page)
     render_global_voice_typing()
     show_flash()
+    if not PDF_AVAILABLE:
+        st.warning(PDF_MISSING_MESSAGE)
     try:
         PAGES[page](conn)
+    except PdfEngineMissing:
+        st.error(PDF_MISSING_MESSAGE)
     finally:
         conn.close()
 
