@@ -3,6 +3,11 @@
 Run with:  streamlit run universal_solar_erp.py
 Windows users: double-click START_ERP.bat in the portable setup package.
 
+Requirements (install with:  pip install -r requirements.txt)
+    Python 3.10+  |  streamlit, pandas, fpdf2 (PDF), xlsxwriter (Excel export),
+    pillow (logo in PDFs), google-genai (optional AI Copilot)
+    Streamlit Cloud: keep requirements.txt in the same folder as this file.
+
 Environment variables
     US_ADMIN_PASSWORD     overrides the admin password (default: solar1234)
     US_USER_PASSWORD      overrides the standard-user password (default: 1234)
@@ -34,7 +39,33 @@ from urllib.request import urlopen
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from fpdf import FPDF
+
+
+def _ensure_packages() -> None:
+    """Install any missing package automatically, so the app starts even if requirements.txt was not read."""
+    import importlib
+    import importlib.util
+    import subprocess
+    import sys
+
+    needed = {"fpdf": "fpdf2", "xlsxwriter": "xlsxwriter", "PIL": "pillow"}
+    missing = [pkg for module, pkg in needed.items() if importlib.util.find_spec(module) is None]
+    if not missing:
+        return
+    for command in (
+        [sys.executable, "-m", "pip", "install", "--quiet", *missing],
+        ["uv", "pip", "install", "--quiet", "--python", sys.executable, *missing],
+    ):
+        try:
+            subprocess.check_call(command)
+            break
+        except (OSError, subprocess.CalledProcessError):
+            continue
+    importlib.invalidate_caches()
+
+
+_ensure_packages()
+from fpdf import FPDF  # noqa: E402  (installed by _ensure_packages when missing)
 try:  # the AI Copilot is optional - the rest of the app must run without it
     from google import genai
 except ImportError:  # pragma: no cover
